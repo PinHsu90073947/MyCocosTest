@@ -1,0 +1,19 @@
+{
+  "package_version": 2,
+  "name": "fix-texture-cache",
+  "version": "1.0.0",
+  "author": "auto",
+  "description": "Symlinks texture cache before build to work around astcenc missing input.",
+  "editor": ">=3.8.0",
+  "main": "./main.js",
+  "panels": {
+    "default": {
+      "title": "fix-texture-cache",
+      "type": "simple",
+      "main": "./panel.js"
+    }
+  },
+  "contributions": {
+    "builder": "./hooks.js"
+  }
+}

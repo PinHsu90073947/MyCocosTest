@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en-us">
+
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+  <title><%= projectName %></title>
+  <link rel="shortcut icon" href="TemplateData/combo_favicon.ico">
+  <link rel="stylesheet" href="TemplateData/style.css">
+  <link rel="stylesheet" href="TemplateData/loading/combo/loading.css">
+  <link rel="stylesheet" type="text/css" href="<%= cssUrl %>"/>
+
+  <!-- dotlottie-wc -->
+  <script type="module" src="./TemplateData/js/dotlottie-wc.js"></script>
+</head>
+
+<body bgcolor="black">
+  <div id="GameDiv" cc_exact_fit_screen="true" class="cocos-desktop"
+    style="position:fixed;left:0;top:0;width:100vw;height:100vh;background:black;overflow:hidden;">
+    <style>
+      #GameDiv {
+        display: flex !important;
+        align-items: center;
+        justify-content: center;
+      }
+      #Cocos3dGameContainer {
+        width: 100%;
+        height: 100%;
+      }
+      #GameCanvas {
+        display: block;
+        margin: 0 auto;
+      }
+    </style>
+    <div id="Cocos3dGameContainer">
+      <canvas id="GameCanvas" oncontextmenu="event.preventDefault()" tabindex="99"></canvas>
+    </div>
+    <div id="unity-custom-loading-screen">
+      <div id="unity-warning"></div>
+    </div>
+  </div>
+
+  <script>
+    var container = document.querySelector("#GameDiv");
+    var canvas = document.querySelector("#GameCanvas");
+    var loadingScreen = document.querySelector("#unity-custom-loading-screen");
+    var warningBanner = document.querySelector("#unity-warning");
+
+    function cocosShowBanner(msg, type) {
+      function updateBannerVisibility() {
+        warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
+      }
+      var div = document.createElement('div');
+      div.innerHTML = msg;
+      warningBanner.appendChild(div);
+      if (type == 'error') div.style = 'background: red; padding: 10px;';
+      else {
+        if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
+        setTimeout(function () {
+          warningBanner.removeChild(div);
+          updateBannerVisibility();
+        }, 5000);
+      }
+      updateBannerVisibility();
+    }
+
+    if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+      container.className = "cocos-mobile";
+    }
+
+    function resizeCanvas() {
+      container.style.height = window.innerHeight + 'px';
+      var windowWidth = window.innerWidth;
+      var windowHeight = window.innerHeight;
+      var newWidth = windowWidth;
+      var newHeight = windowHeight;
+
+      var maxAspect = 21 / 9;
+      var minAspect = 9 / 21;
+      var windowAspect = windowWidth / windowHeight;
+      if (windowAspect > maxAspect) {
+        newWidth = windowHeight * maxAspect;
+        newHeight = windowHeight;
+      } else if (windowAspect < minAspect) {
+        newWidth = windowWidth;
+        newHeight = windowWidth / minAspect;
+      }
+      newWidth = Math.round(newWidth);
+      newHeight = Math.round(newHeight);
+      canvas.style.width = newWidth + 'px';
+      canvas.style.height = newHeight + 'px';
+      void canvas.offsetHeight;
+    }
+
+    var cocosLoaded = false;
+    var animationCompleted = false;
+
+    function checkCanHideLoading() {
+      if (animationCompleted && cocosLoaded) {
+        loadingScreen.style.display = "none";
+      }
+    }
+
+    // ===== 進度條驅動 =====
+    var currentDisplayProgress = 0;
+    var targetProgress = 0;
+    var progressRafId = null;
+
+    function smoothUpdateProgress() {
+      var speed = Math.max(0.005, Math.abs(targetProgress - currentDisplayProgress) * 0.1);
+      var increment = Math.min(speed, Math.abs(targetProgress - currentDisplayProgress));
+      if (currentDisplayProgress < targetProgress) {
+        currentDisplayProgress = Math.min(currentDisplayProgress + increment, targetProgress);
+      } else if (currentDisplayProgress > targetProgress) {
+        currentDisplayProgress = Math.max(currentDisplayProgress - increment, targetProgress);
+      }
+      if (typeof comboProgressTo === 'function') {
+        comboProgressTo(currentDisplayProgress);
+      }
+      if (Math.abs(currentDisplayProgress - targetProgress) > 0.001) {
+        progressRafId = requestAnimationFrame(smoothUpdateProgress);
+      } else {
+        currentDisplayProgress = targetProgress;
+        progressRafId = null;
+      }
+    }
+
+    function setLoadProgress(value) {
+      targetProgress = Math.max(0, Math.min(1, value));
+      if (progressRafId === null) smoothUpdateProgress();
+    }
+
+    // 對外暴露,讓遊戲端 Manager.ts 可推進度
+    window.cocosSetLoadProgress = setLoadProgress;
+
+    // 引擎 boot 階段沒有 progress callback,用漸近線爬向 0.5(永不停止,直到遊戲端覆寫)
+    var fakeProgress = 0;
+    var fakeIntervalId = setInterval(function () {
+      // 每次往 0.5 靠近 8%,永遠不會超過 0.5
+      fakeProgress += (0.5 - fakeProgress) * 0.08;
+      setLoadProgress(fakeProgress);
+    }, 150);
+
+    // 由遊戲端（Manager.ts onLoad）呼叫,通知 HTML overlay 可以隱藏
+    window.onCocosGameReady = function () {
+      console.log("[HTML] onCocosGameReady fired");
+      cocosLoaded = true;
+      clearInterval(fakeIntervalId);
+      setLoadProgress(1);
+      loadingScreen.style.display = "none";
+    };
+
+    // 30 秒硬 fallback:無論如何強制隱藏 overlay,讓使用者看到 Cocos 畫面（即使是黑屏也好除錯）
+    setTimeout(function () {
+      if (!cocosLoaded) {
+        console.warn("[HTML] 30s timeout: forcing overlay hide. Cocos may not have started.");
+        loadingScreen.style.display = "none";
+      }
+    }, 30000);
+
+    // 8 秒安全 timeout,避免動畫事件未觸發時卡住
+    setTimeout(function () {
+      animationCompleted = true;
+      checkCanHideLoading();
+    }, 8000);
+
+    // JBL WebSocket
+    var jblAuthorizationKey = "91022bc6dd2eecb3016d219cdd922866";
+    var jblScript = document.createElement("script");
+    jblScript.type = "module";
+    jblScript.textContent = `
+      import JBLWebSocket from './TemplateData/js/jbl.es.js';
+      window.JBLWebSocket = JBLWebSocket;
+      JBLWebSocket.connect("${jblAuthorizationKey}");
+      console.log("JBL WebSocket 已初始化連線");
+    `;
+    document.body.appendChild(jblScript);
+
+    // dotLottie 動畫事件
+    function setupAnimationEvents() {
+      var loadingCmb = document.querySelector("#unity-custom-loading-screen");
+      var dotLottie = loadingCmb.querySelector('dotlottie-wc');
+      if (!dotLottie) {
+        setTimeout(setupAnimationEvents, 100);
+        return;
+      }
+
+      var eventsAttached = false;
+
+      function attachEvents() {
+        if (eventsAttached) return;
+        var dotLottieInstance = dotLottie.dotLottie;
+        if (!dotLottieInstance || typeof dotLottieInstance.addEventListener !== 'function') return;
+
+        var isLooping = dotLottie.hasAttribute('loop') || dotLottie.loop === true || dotLottie.loop === '';
+
+        var completeHandler = function () {
+          animationCompleted = true;
+          checkCanHideLoading();
+        };
+        var loopHandler = function (event) {
+          var loopCount = (event.detail && event.detail.loopCount) || event.loopCount || 1;
+          if (loopCount >= 1) {
+            animationCompleted = true;
+            checkCanHideLoading();
+          }
+        };
+
+        if (isLooping) {
+          dotLottieInstance.addEventListener('loop', loopHandler);
+        } else {
+          dotLottieInstance.addEventListener('complete', completeHandler);
+        }
+        eventsAttached = true;
+      }
+
+      function waitForInstance() {
+        var instance = dotLottie.dotLottie;
+        if (instance && typeof instance.addEventListener === 'function') {
+          attachEvents();
+        } else {
+          setTimeout(waitForInstance, 100);
+        }
+      }
+
+      dotLottie.addEventListener('ready', function () { setTimeout(waitForInstance, 100); });
+      dotLottie.addEventListener('load', function () { setTimeout(waitForInstance, 100); });
+      waitForInstance();
+
+      setTimeout(function () { if (!eventsAttached) attachEvents(); }, 2000);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    window.APP_START_TIME = new Date().getTime();
+
+    // 載入 combo loading.js + loading.html(品牌 Loading 動畫)
+    var brandScript = new Promise(function (resolve) {
+      var s = document.createElement("script");
+      s.src = "./TemplateData/loading/combo/loading.js";
+      s.onload = resolve;
+      s.onerror = function () { console.error("Failed to load combo loading.js"); resolve(); };
+      document.body.appendChild(s);
+    });
+
+    brandScript.then(async function () {
+      try {
+        var response = await fetch('./TemplateData/loading/combo/loading.html');
+        var html = await response.text();
+        loadingScreen.insertAdjacentHTML('afterbegin', html);
+      } catch (error) {
+        console.error('載入 loading.html 失敗:', error);
+      }
+      setupAnimationEvents();
+      resizeCanvas();
+    });
+  </script>
+
+  <!-- Cocos engine boot script(由建置系統注入) -->
+  <%- include(cocosTemplate, {}) %>
+</body>
+
+</html>
